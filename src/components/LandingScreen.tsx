@@ -2,7 +2,16 @@
 
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Sparkles, Zap } from "lucide-react";
-import type { BlindTestRound, SourceMode, VibeTag } from "@/lib/types";
+import { createClientBlindTest } from "@/lib/client-engine";
+import { recordClientEvent, saveClientSession } from "@/lib/client-store";
+import {
+  createShortId,
+  sanitizeBrandUrl,
+  sanitizeSlug,
+  sanitizeText,
+  sanitizeVibe,
+} from "@/lib/sanitize";
+import type { BlindTestRound, GameSession, SourceMode, VibeTag } from "@/lib/types";
 import { GravityDropCanvas } from "./GravityDropCanvas";
 
 const VIBES: VibeTag[] = ["Bold", "Witty", "Luxury", "Minimal", "Chaotic", "Desi"];
@@ -11,7 +20,6 @@ const LOADING_QUIPS = [
   "Reading your brand's vibe...",
   "Deleting empty agency buzzwords...",
   "Hiding ChatGPT slop in plain sight...",
-  "Preparing your 45-sec ego check...",
 ];
 
 const FAMOUS_CHIPS = [
@@ -52,13 +60,13 @@ export function LandingScreen({
   const [isLoading, setIsLoading] = useState(false);
   const [loadingIdx, setLoadingIdx] = useState(0);
 
-  async function launchGame(params: {
+  function launchGame(params: {
     name: string;
     extra: string;
     chosenVibe: VibeTag;
   }) {
-    const trimmedName = params.name.trim();
-    if (!trimmedName) {
+    const cleanName = sanitizeText(params.name, 60);
+    if (!cleanName) {
       setError("Enter a brand—even your imaginary side hustle works.");
       return;
     }
@@ -67,57 +75,62 @@ export function LandingScreen({
     setIsLoading(true);
     setLoadingIdx(0);
 
+    const extra = params.extra.trim();
+    const isUrl = looksLikeUrl(extra);
+    const cleanUrl = isUrl ? sanitizeBrandUrl(extra) : null;
+    const cleanPitch = isUrl ? "" : sanitizeText(extra, 140);
+    const cleanVibe = sanitizeVibe(params.chosenVibe);
+
+    const generated = createClientBlindTest({
+      brandName: cleanName,
+      brandUrl: cleanUrl,
+      brandPitch: cleanPitch,
+      vibe: cleanVibe,
+    });
+
+    const sessionId = createShortId();
+    const cleanUtm = sanitizeSlug(utmSource);
+    const session: GameSession = {
+      id: sessionId,
+      brandName: cleanName,
+      brandUrl: cleanUrl,
+      brandPitch: cleanPitch || null,
+      vibe: cleanVibe,
+      sourceMode: generated.sourceMode,
+      rounds: generated.rounds,
+      brandMemoryTip: generated.brandMemoryTip,
+      bannedWords: generated.bannedWords,
+      referredBySessionId: sanitizeSlug(referredBy),
+      utmSource: cleanUtm,
+      createdAt: new Date().toISOString(),
+    };
+
+    saveClientSession(session);
+    recordClientEvent({
+      sessionId,
+      eventType: "game_start",
+      utmSource: cleanUtm,
+    });
+
     const ticker = setInterval(() => {
       setLoadingIdx((prev) => (prev + 1) % LOADING_QUIPS.length);
-    }, 950);
+    }, 320);
 
-    try {
-      const extra = params.extra.trim();
-      const isUrl = looksLikeUrl(extra);
-
-      const res = await fetch("/api/game/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          brandName: trimmedName,
-          brandUrl: isUrl ? extra : "",
-          brandPitch: isUrl ? "" : extra,
-          vibe: params.chosenVibe,
-          referredBy,
-          utmSource,
-        }),
-      });
-
-      const data = (await res.json()) as Partial<StartedGamePayload> & {
-        error?: string;
-      };
-
-      if (!res.ok || !data.sessionId || !data.rounds) {
-        setError(
-          data.error || "Something tripped on our side. Give it one more tap!"
-        );
-        setIsLoading(false);
-        return;
-      }
-
-      onGameStarted({
-        sessionId: data.sessionId,
-        brandName: data.brandName ?? trimmedName,
-        vibe: data.vibe ?? params.chosenVibe,
-        sourceMode: data.sourceMode ?? "fallback_ai",
-        rounds: data.rounds,
-      });
-    } catch {
-      setError("Network hiccup. Check your connection and tap again.");
-      setIsLoading(false);
-    } finally {
+    setTimeout(() => {
       clearInterval(ticker);
-    }
+      onGameStarted({
+        sessionId,
+        brandName: cleanName,
+        vibe: cleanVibe,
+        sourceMode: generated.sourceMode,
+        rounds: generated.rounds,
+      });
+    }, 650);
   }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void launchGame({
+    launchGame({
       name: brandName,
       extra: urlOrPitch,
       chosenVibe: vibe,
@@ -269,7 +282,7 @@ export function LandingScreen({
                     setBrandName(chip.name);
                     setUrlOrPitch("");
                     setVibe(chip.vibe);
-                    void launchGame({
+                    launchGame({
                       name: chip.name,
                       extra: "",
                       chosenVibe: chip.vibe,

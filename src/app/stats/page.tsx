@@ -1,25 +1,33 @@
-import Link from "next/link";
-import { getFunnelStats } from "@/lib/store";
+"use client";
 
-export const dynamic = "force-dynamic";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { getClientFunnelStats } from "@/lib/client-store";
+import type { FunnelStats } from "@/lib/types";
 
 function pct(val: number): string {
   return `${Math.round(val * 100)}%`;
 }
 
-export default async function StatsPage() {
-  const stats = await getFunnelStats();
+export default function StatsPage() {
+  const [stats, setStats] = useState<FunnelStats | null>(null);
 
-  const cards = [
-    { label: "Page Views", value: String(stats.totalPageViews) },
-    { label: "Games Started", value: String(stats.gamesStarted) },
-    { label: "Games Completed", value: String(stats.gamesCompleted) },
-    { label: "Completion Rate", value: pct(stats.completionRate) },
-    { label: "Share + PNG Rate", value: pct(stats.shareRate) },
-    { label: "Viral K-Factor", value: stats.kFactor.toFixed(2) },
-    { label: "Referred Plays", value: String(stats.referredSessions) },
-    { label: "Waitlist Clicks", value: String(stats.waitlistClicked) },
-  ];
+  useEffect(() => {
+    setStats(getClientFunnelStats());
+  }, []);
+
+  const cards = stats
+    ? [
+        { label: "Page Views", value: String(stats.totalPageViews) },
+        { label: "Games Started", value: String(stats.gamesStarted) },
+        { label: "Games Completed", value: String(stats.gamesCompleted) },
+        { label: "Completion Rate", value: pct(stats.completionRate) },
+        { label: "Share + PNG Rate", value: pct(stats.shareRate) },
+        { label: "Viral K-Factor", value: stats.kFactor.toFixed(2) },
+        { label: "Referred Plays", value: String(stats.referredSessions) },
+        { label: "Waitlist Clicks", value: String(stats.waitlistClicked) },
+      ]
+    : [];
 
   return (
     <div className="poster-grid min-h-[100dvh] p-4">
@@ -39,7 +47,7 @@ export default async function StatsPage() {
         Jammie&apos;s Jim Jam — Flywheel Stats
       </h1>
       <p className="mt-1 text-[13px] text-jammie-ink/75">
-        Real-time conversion across Visit → Start → Complete → Share → Waitlist.
+        Conversion across Visit → Start → Complete → Share → Waitlist.
       </p>
 
       <div className="mt-4 grid grid-cols-2 gap-3">
@@ -63,7 +71,7 @@ export default async function StatsPage() {
           Waitlist Conversion
         </p>
         <p className="mt-1 font-display text-[28px] font-extrabold">
-          {pct(stats.waitlistConversion)}
+          {stats ? pct(stats.waitlistConversion) : "0%"}
         </p>
         <p className="mt-1 text-[12px] text-jammie-cream/75">
           waitlist_clicked / game_complete

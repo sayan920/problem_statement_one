@@ -2,12 +2,18 @@
 
 import { useState } from "react";
 import { ArrowRight, CheckCircle2, Flame, Sparkles, XCircle } from "lucide-react";
-import type { BlindTestChoice } from "@/lib/types";
+import {
+  getClientSession,
+  recordClientEvent,
+  saveClientSession,
+} from "@/lib/client-store";
+import type { BlindTestChoice, GameSession, RoundAnswer } from "@/lib/types";
+import { buildVerdict } from "@/lib/verdict";
 import type { StartedGamePayload } from "./LandingScreen";
 
 interface BlindTestPlayProps {
   game: StartedGamePayload;
-  onCompleted: (sessionId: string) => void;
+  onCompleted: (session: GameSession) => void;
 }
 
 const OPTION_LETTERS = ["A", "B", "C"];
@@ -33,10 +39,9 @@ export function BlindTestPlay({ game, onCompleted }: BlindTestPlayProps) {
     null
   );
   const [selections, setSelections] = useState<
-    Array<{ roundNumber: number; choiceId: string }>
+    Array<{ roundNumber: 1 | 2 | 3; choiceId: string }>
   >([]);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const currentRound = game.rounds[roundIndex];
   const isLastRound = roundIndex === game.rounds.length - 1;
@@ -46,7 +51,7 @@ export function BlindTestPlay({ game, onCompleted }: BlindTestPlayProps) {
     setSelectedChoice(choice);
   }
 
-  async function handleAdvance() {
+  function handleAdvance() {
     if (!selectedChoice || submitting) return;
 
     const updatedSelections = [
@@ -65,28 +70,59 @@ export function BlindTestPlay({ game, onCompleted }: BlindTestPlayProps) {
     }
 
     setSubmitting(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/game/complete", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId: game.sessionId,
-          selections: updatedSelections,
-        }),
-      });
+    const existing = getClientSession(game.sessionId);
 
-      if (!res.ok) {
-        setError("Could not tally your verdict. Tap once more!");
-        setSubmitting(false);
-        return;
-      }
+    const answers: RoundAnswer[] = game.rounds.map((round) => {
+      const match = updatedSelections.find(
+        (s) => s.roundNumber === round.roundNumber
+      );
+      const picked =
+        round.choices.find((c) => c.id === match?.choiceId) ?? round.choices[0];
+      return {
+        roundNumber: round.roundNumber,
+        selectedChoiceId: picked.id,
+        selectedKind: picked.kind,
+        isCorrect: picked.kind === "authentic",
+      };
+    });
 
-      onCompleted(game.sessionId);
-    } catch {
-      setError("Network glitch while saving your card. Try again.");
-      setSubmitting(false);
-    }
+    const verdict = buildVerdict({
+      brandName: game.brandName,
+      rounds: game.rounds,
+      answers,
+      brandMemoryTip:
+        existing?.brandMemoryTip ||
+        `Document ${game.brandName}'s exact tone and banned words in Brand Memory so freelancers never default to ChatGPT fluff.`,
+      bannedWords: existing?.bannedWords ?? ["elevate", "seamless", "redefine"],
+    });
+
+    const completedSession: GameSession = {
+      id: game.sessionId,
+      brandName: game.brandName,
+      brandUrl: existing?.brandUrl ?? null,
+      brandPitch: existing?.brandPitch ?? null,
+      vibe: game.vibe,
+      sourceMode: game.sourceMode,
+      rounds: game.rounds,
+      brandMemoryTip: existing?.brandMemoryTip,
+      bannedWords: existing?.bannedWords,
+      answers,
+      score: verdict.score,
+      verdict,
+      referredBySessionId: existing?.referredBySessionId ?? null,
+      utmSource: existing?.utmSource ?? null,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+    };
+
+    saveClientSession(completedSession);
+    recordClientEvent({
+      sessionId: game.sessionId,
+      eventType: "game_complete",
+      utmSource: completedSession.utmSource,
+    });
+
+    onCompleted(completedSession);
   }
 
   if (!currentRound) return null;
@@ -208,12 +244,6 @@ export function BlindTestPlay({ game, onCompleted }: BlindTestPlayProps) {
             </div>
           </div>
         )}
-
-        {error && (
-          <div className="mt-3 rounded-xl border-2 border-jammie-ink bg-jammie-red/15 px-3 py-2 text-[13px] font-semibold text-jammie-red-dark">
-            {error}
-          </div>
-        )}
       </div>
 
       {/* Bottom Next CTA */}
@@ -222,7 +252,7 @@ export function BlindTestPlay({ game, onCompleted }: BlindTestPlayProps) {
           <button
             type="button"
             disabled={submitting}
-            onClick={() => void handleAdvance()}
+            onClick={handleAdvance}
             className="brutal-btn flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-jammie-ink bg-jammie-ink px-4 font-display text-[16px] font-extrabold text-jammie-acid shadow-brutal disabled:opacity-75"
           >
             <span>

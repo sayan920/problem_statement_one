@@ -14,6 +14,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { encodeSessionForUrl } from "@/lib/client-engine";
+import { recordClientEvent } from "@/lib/client-store";
 import type { GameSession } from "@/lib/types";
 import { getJammieWaitlistUrl } from "@/lib/waitlist";
 import { type CardAspectRatio, VerdictCard } from "./VerdictCard";
@@ -35,25 +37,27 @@ export function ResultExperience({
   const [busyExport, setBusyExport] = useState(false);
   const [screenshotMode, setScreenshotMode] = useState(false);
 
+  const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+  const encodedPayload = encodeSessionForUrl(session);
+  const sharePath = `/result/?id=${encodeURIComponent(session.id)}&s=${encodeURIComponent(
+    encodedPayload
+  )}&ref=${encodeURIComponent(session.id)}`;
+
   const shareUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/result/${session.id}?ref=${session.id}`
-      : `/result/${session.id}?ref=${session.id}`;
+      ? `${window.location.origin}${basePath}${sharePath}`
+      : `${basePath}${sharePath}`;
 
   const waitlistUrl = getJammieWaitlistUrl(session.id);
 
   function logEvent(
     eventType: "card_downloaded" | "share_clicked" | "waitlist_clicked"
   ) {
-    void fetch("/api/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sessionId: session.id,
-        eventType,
-        utmSource: session.utmSource,
-      }),
-    }).catch(() => {});
+    recordClientEvent({
+      sessionId: session.id,
+      eventType,
+      utmSource: session.utmSource,
+    });
   }
 
   function showToast(msg: string) {
@@ -146,12 +150,10 @@ export function ResultExperience({
         return;
       }
 
-      // Desktop / unsupported webview fallback: copy LinkedIn caption + download PNG
       await navigator.clipboard?.writeText(caption);
       await handleDownloadPng();
       showToast("Caption copied + PNG saved for LinkedIn/IG!");
     } catch {
-      // User dismissed native share sheet or blocked
       await handleCopyLink();
     } finally {
       setBusyExport(false);

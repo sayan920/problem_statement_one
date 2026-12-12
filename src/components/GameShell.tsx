@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { encodeSessionForUrl } from "@/lib/client-engine";
+import { recordClientEvent } from "@/lib/client-store";
 import { BlindTestPlay } from "./BlindTestPlay";
 import { LandingScreen, type StartedGamePayload } from "./LandingScreen";
 
@@ -21,22 +23,24 @@ export function GameShell() {
 
     if (viewLogged.current) return;
     viewLogged.current = true;
-    void fetch("/api/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        eventType: "page_view",
-        utmSource: utmParam,
-      }),
-    }).catch(() => {});
+    recordClientEvent({
+      eventType: "page_view",
+      utmSource: utmParam,
+    });
   }, []);
 
   if (activeGame) {
     return (
       <BlindTestPlay
         game={activeGame}
-        onCompleted={(sessionId) => {
-          router.push(`/result/${sessionId}?reveal=1`);
+        onCompleted={(completedSession) => {
+          const encoded = encodeSessionForUrl(completedSession);
+          const query = new URLSearchParams({
+            id: completedSession.id,
+            s: encoded,
+            reveal: "1",
+          });
+          router.push(`/result/?${query.toString()}`);
         }}
       />
     );
