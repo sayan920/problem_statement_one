@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+}
+
+.poster-grid {
+  background-color: #fff7ec;
+  background-image: linear-gradient(
+      to right,
+      rgba(18, 18, 18, 0.06) 1px,
+      transparent 1px
+    ),
+    linear-gradient(to bottom, rgba(18, 18, 18, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.brutal-btn {
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.brutal-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0px 0px #121212;
+}
